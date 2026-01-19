@@ -4,6 +4,7 @@ import '../models/activity_category.dart';
 import '../models/skill.dart';
 import '../models/user_stats.dart';
 import '../models/achievement.dart';
+import '../models/life_rule.dart';
 
 class StorageService {
   static const String activitiesBox = 'activities';
@@ -11,6 +12,7 @@ class StorageService {
   static const String skillsBox = 'skills';
   static const String userStatsBox = 'userStats';
   static const String achievementsBox = 'achievements';
+  static const String lifeRulesBox = 'lifeRules';
 
   static Future<void> init() async {
     await Hive.initFlutter();
@@ -21,6 +23,7 @@ class StorageService {
     Hive.registerAdapter(SkillAdapter());
     Hive.registerAdapter(UserStatsAdapter());
     Hive.registerAdapter(AchievementAdapter());
+    Hive.registerAdapter(LifeRuleAdapter());
 
     // Open boxes
     await Hive.openBox<Activity>(activitiesBox);
@@ -28,6 +31,7 @@ class StorageService {
     await Hive.openBox<Skill>(skillsBox);
     await Hive.openBox<UserStats>(userStatsBox);
     await Hive.openBox<Achievement>(achievementsBox);
+    await Hive.openBox<LifeRule>(lifeRulesBox);
 
     // Initialize default data if needed
     await _initializeDefaults();
@@ -61,6 +65,14 @@ class StorageService {
     if (skillsBox.isEmpty) {
       for (final category in ActivityCategory.defaults) {
         await skillsBox.put(category.id, Skill(categoryId: category.id));
+      }
+    }
+
+    // Initialize life rules
+    final lifeRulesBox = Hive.box<LifeRule>(StorageService.lifeRulesBox);
+    if (lifeRulesBox.isEmpty) {
+      for (final rule in LifeRule.defaults) {
+        await lifeRulesBox.put(rule.id, rule);
       }
     }
   }
@@ -145,5 +157,42 @@ class StorageService {
     if (skills.isEmpty) return 0;
     final totalLevels = skills.fold<int>(0, (sum, s) => sum + s.level);
     return totalLevels ~/ skills.length;
+  }
+
+  // Life Rules
+  static Box<LifeRule> getLifeRulesBox() => Hive.box<LifeRule>(lifeRulesBox);
+
+  static List<LifeRule> getAllLifeRules() {
+    return getLifeRulesBox().values.toList()
+      ..sort((a, b) => a.number.compareTo(b.number));
+  }
+
+  static List<LifeRule> getUnlockedLifeRules() {
+    return getAllLifeRules().where((r) => r.unlocked).toList();
+  }
+
+  static LifeRule? getRandomUnlockedRule() {
+    final unlocked = getUnlockedLifeRules();
+    if (unlocked.isEmpty) return null;
+    unlocked.shuffle();
+    return unlocked.first;
+  }
+
+  static Future<void> unlockLifeRule(String id) async {
+    final box = getLifeRulesBox();
+    final rule = box.get(id);
+    if (rule != null && !rule.unlocked) {
+      await box.put(id, rule.unlock());
+    }
+  }
+
+  static Future<void> checkAndUnlockRules() async {
+    final level = getCharacterLevel();
+    final box = getLifeRulesBox();
+    for (final rule in box.values) {
+      if (!rule.unlocked && rule.unlockLevel <= level) {
+        await box.put(rule.id, rule.unlock());
+      }
+    }
   }
 }
